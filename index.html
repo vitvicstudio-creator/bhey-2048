@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BHEY 2048 — Zona Nyaman vs Zona Tragis</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="//libtl.com/sdk.js" data-zone="12468392" data-sdk="show_12468392"></script>
+  <style>
+    :root {
+      --bg1: #1a1838; --bg2: #0f1021; --panel: #22203e; --board: #2d2a52;
+      --cell: rgba(255,255,255,0.07); --text: #f8fafc; --muted: rgba(248,250,252,0.72);
+      --accent: #38bdf8; --gold: #fbbf24; --danger: #f43f5e;
+    }
+    body.tragis {
+      --bg1: #2e0916; --bg2: #0d060a; --panel: #29101a; --board: #3b1322;
+      --accent: #fb7185;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      width: 100%; min-height: 100%; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, var(--bg1), var(--bg2) 72%); color: var(--text);
+      display: flex; justify-content: center; overflow-x: hidden; transition: background 0.35s ease;
+    }
+    .app {
+      width: 100%; max-width: 440px; min-height: 100dvh; padding: 10px 14px 14px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+    }
+    .header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .brand h1 { font-size: 24px; font-weight: 900; letter-spacing: -0.5px; line-height: 1; }
+    .brand p { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+    .scores { display: flex; gap: 6px; }
+    .score-box { background: var(--panel); border: 1px solid rgba(255,255,255,0.12); border-radius: 11px; padding: 5px 10px; min-width: 62px; text-align: center; }
+    .score-lbl { font-size: 8.5px; text-transform: uppercase; color: var(--muted); }
+    .score-val { font-size: 15px; font-weight: 800; }
+
+    /* Switcher 2 Zona */
+    .zone-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: rgba(0,0,0,0.28); padding: 4px; border-radius: 13px; border: 1px solid rgba(255,255,255,0.1); }
+    .zone-btn {
+      border: none; border-radius: 10px; padding: 8px 6px; font-size: 12px; font-weight: 800;
+      cursor: pointer; background: transparent; color: var(--muted); transition: all 0.2s;
+    }
+    .zone-btn.active.nyaman { background: linear-gradient(135deg, #0ea5e9, #6366f1); color: #fff; box-shadow: 0 4px 12px rgba(14,165,233,0.35); }
+    .zone-btn.active.tragis { background: linear-gradient(135deg, #e11d48, #9333ea); color: #fff; box-shadow: 0 4px 14px rgba(225,29,72,0.45); }
+
+    .controls { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .btn-group { display: flex; gap: 6px; }
+    button { border: none; border-radius: 11px; font-weight: 700; cursor: pointer; color: var(--text); transition: transform 0.1s, opacity 0.15s; }
+    button:active { transform: scale(0.95); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-main { background: linear-gradient(135deg, var(--accent), #818cf8); color: #0b1021; padding: 8px 11px; font-size: 12px; font-weight: 800; }
+    .btn-sub { background: var(--panel); border: 1px solid rgba(255,255,255,0.14); padding: 8px 10px; font-size: 12px; }
+    .btn-hammer { background: linear-gradient(135deg, #f59e0b, #eab308); color: #090d16; padding: 8px 10px; font-size: 12px; font-weight: 800; }
+    .btn-hammer.armed { animation: pulseWarn 0.6s infinite; box-shadow: 0 0 14px #fbbf24; }
+
+    /* Timer Bar (Khusus Zona Tragis) */
+    .tragis-hud { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+    .tragis-hud.hidden { display: none; }
+    .t-track { flex: 1; height: 8px; background: rgba(0,0,0,0.4); border-radius: 99px; overflow: hidden; border: 1px solid rgba(255,255,255,0.12); }
+    .t-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #22c55e, #facc15); transition: width 0.1s linear; }
+    .t-fill.crit { background: linear-gradient(90deg, #ef4444, #f43f5e); animation: pulseWarn 0.45s infinite; }
+    @keyframes pulseWarn { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+    .status-line { font-size: 11px; color: var(--muted); min-height: 16px; display: flex; justify-content: space-between; align-items: center; }
+
+    /* Papan 4x4 + Animasi Slide Halus */
+    .board-wrapper {
+      position: relative; width: 100%; aspect-ratio: 1 / 1; background: var(--board);
+      border-radius: 18px; padding: 10px; border: 1.5px solid rgba(255,255,255,0.13);
+      box-shadow: 0 14px 34px rgba(0,0,0,0.45); touch-action: none; transition: background 0.35s;
+    }
+    .board-wrapper.shake { animation: bShake 0.32s both; }
+    @keyframes bShake { 10%,90%{transform:translate(-3px,1px)} 20%,80%{transform:translate(4px,-2px)} 30%,50%,70%{transform:translate(-4px,2px)} 40%,60%{transform:translate(3px,-1px)} }
+    .board-wrapper.hammer-mode { outline: 2.5px dashed #fbbf24; cursor: crosshair; }
+
+    .grid-bg { width: 100%; height: 100%; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); gap: 9px; }
+    .cell-bg { background: var(--cell); border-radius: 11px; }
+    .tile-layer { position: absolute; inset: 10px; }
+
+    .tile {
+      position: absolute; width: calc((100% - 27px) / 4); height: calc((100% - 27px) / 4);
+      transition: transform 115ms ease-out; pointer-events: none;
+    }
+    .tile-inner {
+      width: 100%; height: 100%; border-radius: 11px; display: flex; align-items: center; justify-content: center;
+      font-weight: 900; position: relative; box-shadow: 0 6px 14px rgba(0,0,0,0.25);
+    }
+    .tile-inner.pop { animation: tilePop 160ms ease-out; }
+    .tile-inner.merge { animation: tileMerge 190ms ease-out; }
+    @keyframes tilePop { 0% { transform: scale(0.35); opacity: 0.3; } 100% { transform: scale(1); opacity: 1; } }
+    @keyframes tileMerge { 0% { transform: scale(1); } 50% { transform: scale(1.16); } 100% { transform: scale(1); } }
+
+    .tile-badge {
+      position: absolute; top: 3px; right: 4px; font-size: 10px; font-weight: 900;
+      background: rgba(0,0,0,0.68); color: #fef08a; padding: 1px 4px; border-radius: 6px; line-height: 1.1;
+    }
+    .tile-inner.ice { outline: 2.5px solid #67e8f9; filter: saturate(0.75); }
+    .tile-inner.bomb { outline: 2.5px solid #ef4444; animation: pulseWarn 0.6s infinite; }
+    .tile-inner.stone { background: repeating-linear-gradient(45deg, #475569, #475569 6px, #334155 6px, #334155 12px); color: #e2e8f0; font-size: 22px; }
+
+    .v-2    { background: #e2e8f0; color: #0f172a; font-size: 26px; }
+    .v-4    { background: #bae6fd; color: #0f172a; font-size: 26px; }
+    .v-8    { background: #7dd3fc; color: #082f49; font-size: 26px; }
+    .v-16   { background: #38bdf8; color: #082f49; font-size: 24px; }
+    .v-32   { background: #a78bfa; color: #fff; font-size: 24px; }
+    .v-64   { background: #c084fc; color: #fff; font-size: 24px; }
+    .v-128  { background: #f472b6; color: #fff; font-size: 21px; box-shadow: 0 0 14px rgba(244,114,182,0.4); }
+    .v-256  { background: #fb7185; color: #fff; font-size: 21px; box-shadow: 0 0 16px rgba(251,113,133,0.45); }
+    .v-512  { background: #fb923c; color: #fff; font-size: 21px; box-shadow: 0 0 18px rgba(251,146,60,0.5); }
+    .v-1024 { background: #facc15; color: #1e1b4b; font-size: 18px; box-shadow: 0 0 20px rgba(250,204,21,0.55); }
+    .v-2048 { background: linear-gradient(135deg, #fde047, #34d399); color: #090d16; font-size: 18px; box-shadow: 0 0 24px rgba(52,211,153,0.7); }
+    .v-high { background: linear-gradient(135deg, #38bdf8, #f472b6); color: #fff; font-size: 16px; }
+
+    .float-txt {
+      position: fixed; pointer-events: none; z-index: 80; font-weight: 900; font-size: 13.5px;
+      text-shadow: 0 2px 6px rgba(0,0,0,0.8); transform: translate(-50%,-50%); animation: fUp 0.9s ease-out forwards;
+    }
+    @keyframes fUp { 0%{opacity:1;transform:translate(-50%,-30%) scale(0.85)} 100%{opacity:0;transform:translate(-50%,-170%) scale(1.1)} }
+
+    .board-overlay {
+      position: absolute; inset: 0; border-radius: 18px; background: rgba(15, 14, 28, 0.88);
+      backdrop-filter: blur(6px); display: flex; flex-direction: column; align-items: center;
+      justify-content: center; padding: 18px; text-align: center; z-index: 15; gap: 9px;
+    }
+    .board-overlay.hidden { display: none; }
+    .board-overlay h2 { font-size: 23px; color: var(--gold); }
+    .board-overlay p { font-size: 12.5px; color: var(--muted); max-width: 260px; line-height: 1.45; }
+    .btn-save { background: linear-gradient(135deg, #f59e0b, #ef4444); color: #fff; padding: 10px 16px; font-size: 12.5px; font-weight: 800; width: 100%; max-width: 245px; }
+
+    .bhey-footer {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(250,204,21,0.35);
+      border-radius: 12px; padding: 7px 11px; font-size: 11px;
+    }
+    .bhey-footer a { background: var(--gold); color: #0f172a; text-decoration: none; font-weight: 800; padding: 5px 10px; border-radius: 8px; font-size: 10.5px; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <h1 id="title-main">2048 NYAMAN</h1>
+        <p id="sub-main">Santai tanpa timer • Meluncur halus</p>
+      </div>
+      <div class="scores">
+        <div class="score-box"><div class="score-lbl">Skor</div><div class="score-val" id="score">0</div></div>
+        <div class="score-box"><div class="score-lbl">Rekor</div><div class="score-val" id="best" style="color:var(--gold)">0</div></div>
+      </div>
+    </header>
+
+    <div class="zone-tabs">
+      <button type="button" class="zone-btn nyaman active" id="tab-nyaman" onclick="switchZone('nyaman')">🌿 Zona Nyaman</button>
+      <button type="button" class="zone-btn tragis" id="tab-tragis" onclick="switchZone('tragis')">💀 Zona Tragis</button>
+    </div>
+
+    <div class="controls">
+      <div class="btn-group">
+        <button type="button" class="btn-main" id="new-game-btn">↻ Baru</button>
+        <button type="button" class="btn-sub" id="undo-btn">↩ Undo (1)</button>
+        <button type="button" class="btn-hammer" id="hammer-btn">🔨 Palu (Iklan)</button>
+      </div>
+      <button type="button" class="btn-sub" id="sound-btn">🔊</button>
+    </div>
+
+    <div class="tragis-hud hidden" id="tragis-hud">
+      <span style="font-size:10.5px;font-weight:800;color:#fda4af" id="t-label">⏰ 10s</span>
+      <div class="t-track"><div class="t-fill" id="t-fill"></div></div>
+    </div>
+
+    <div class="status-line">
+      <span id="status-msg">Swipe 4 arah (HP) atau Panah/WASD (PC)</span>
+      <span style="color:var(--gold);font-weight:800" id="zone-tag">CHILL</span>
+    </div>
+
+    <div class="board-wrapper" id="board">
+      <div class="grid-bg" id="grid-bg"></div>
+      <div class="tile-layer" id="tile-layer"></div>
+      <div class="board-overlay hidden" id="overlay">
+        <h2 id="overlay-title">Selesai!</h2>
+        <p id="overlay-desc">Tidak ada langkah lagi.</p>
+        <button type="button" class="btn-main hidden" id="keep-playing-btn" style="width:100%;max-width:245px">▶ Lanjut Kejar Rekor</button>
+        <button type="button" class="btn-save" id="btn-rescue-ad">💣 Hancurkan 4 Ubin Kecil (Iklan)</button>
+        <button type="button" class="btn-sub" id="overlay-restart-btn" style="width:100%;max-width:245px">↻ Main Dari Awal</button>
+      </div>
+    </div>
+
+    <footer class="bhey-footer">
+      <span style="color:#cbd5e1">⚡ <b>BHEY Studio</b> • 2 Zona dalam 1 Game!</span>
+      <a href="https://vitvicstudio-creator.github.io/bhey/" target="_blank" rel="noopener">Markas BHEY ➔</a>
+    </footer>
+  </div>
+
+  <script>
+    try {
+      window.Telegram?.WebApp?.ready();
+      window.Telegram?.WebApp?.expand();
+      window.Telegram?.WebApp?.disableVerticalSwipes?.();
+    } catch {}
+
+    const SIZE = 4;
+    const gridBg = document.getElementById("grid-bg"), tileLayer = document.getElementById("tile-layer"), boardEl = document.getElementById("board");
+    const scoreEl = document.getElementById("score"), bestEl = document.getElementById("best");
+    const undoBtn = document.getElementById("undo-btn"), hammerBtn = document.getElementById("hammer-btn"), soundBtn = document.getElementById("sound-btn");
+    const overlayEl = document.getElementById("overlay"), overlayTitleEl = document.getElementById("overlay-title"), overlayDescEl = document.getElementById("overlay-desc");
+    const keepPlayingBtn = document.getElementById("keep-playing-btn"), btnRescueAd = document.getElementById("btn-rescue-ad");
+    const tragisHud = document.getElementById("tragis-hud"), tFill = document.getElementById("t-fill"), tLabel = document.getElementById("t-label");
+    const statusMsg = document.getElementById("status-msg"), zoneTag = document.getElementById("zone-tag");
+
+    for (let i = 0; i < SIZE * SIZE; i++) { const c = document.createElement("div"); c.className = "cell-bg"; gridBg.appendChild(c); }
+
+    // --- AUDIO ENGINE + BGM 2 MOOD ---
+    const Audio2048 = (() => {
+      let ctx = null, enabled = localStorage.getItem("bhey2048Sound") !== "off", step = 0, timer = null;
+      const NYAMAN_M = [523,0,659,587, 523,0,440,392, 440,523,659,0, 587,523,440,0];
+      const TRAGIS_M = [330,392,494,392, 330,440,523,440, 293,349,440,349, 261,330,392,494];
+
+      function unlock() {
+        if (!enabled) return null;
+        if (!ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) ctx = new AC(); }
+        if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+        schedBGM(); return ctx;
+      }
+      function tone(f, dur, type = "sine", vol = 0.08, slide = 0, delay = 0) {
+        if (!enabled || document.hidden) return;
+        const c = unlock(); if (!c) return;
+        const t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain();
+        o.type = type; o.frequency.setValueAtTime(f, t);
+        if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, f + slide), t + dur);
+        g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+        o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dur + 0.02);
+      }
+      function schedBGM() {
+        if (timer) return;
+        const tick = () => {
+          const z = zones[curZone];
+          if (enabled && ctx && ctx.state === "running" && !document.hidden && !z.over && !adBusy) {
+            step = (step + 1) % 16;
+            const mel = curZone === "tragis" ? TRAGIS_M : NYAMAN_M;
+            if (curZone === "tragis" && step % 4 === 0) tone(95, 0.09, "triangle", 0.08, -50);
+            if (mel[step]) tone(mel[step], curZone === "tragis" ? 0.11 : 0.22, curZone === "tragis" ? "square" : "sine", curZone === "tragis" ? 0.032 : 0.036);
+          }
+          const ms = curZone === "tragis" ? Math.max(115, 165 - Math.floor(z.maxTile >= 128 ? 35 : 0)) : 250;
+          timer = setTimeout(tick, ms);
+        };
+        timer = setTimeout(tick, 200);
+      }
+      document.addEventListener("visibilitychange", () => {
+        if (!ctx) return; if (document.hidden) ctx.suspend().catch(() => {}); else if (enabled) ctx.resume().catch(() => {});
+      });
+      function sync() { soundBtn.textContent = enabled ? "🔊" : "🔇"; }
+      sync();
+      return {
+        unlock,
+        toggle: () => { enabled = !enabled; localStorage.setItem("bhey2048Sound", enabled ? "on" : "off"); sync(); if (enabled) tone(523, 0.07); },
+        slide: () => tone(210, 0.06, "sine", 0.05, -55),
+        merge: (v) => { const p = Math.max(1, Math.log2(v)); tone(260 + p * 46, 0.14, v >= 128 ? "triangle" : "sine", 0.12, 95); },
+        usil: () => [600, 480, 650, 390].forEach((f, i) => tone(f, 0.08, "sawtooth", 0.075, -80, i * 0.055)),
+        hammer: () => { tone(160, 0.14, "sawtooth", 0.13, -90); tone(420, 0.08, "square", 0.07, -200, 0.04); },
+        win: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.18, "triangle", 0.11, 0, i * 0.09)),
+        over: () => [349, 311, 261, 196].forEach((f, i) => tone(f, 0.18, "sawtooth", 0.08, 0, i * 0.11))
+      };
+    })();
+    soundBtn.addEventListener("click", Audio2048.toggle);
+
+    // --- MONETAG ZONE 12468392 ---
+    let adBusy = false;
+    function runMonetagAd(cb) {
+      Audio2048.unlock(); adBusy = true;
+      const done = () => { adBusy = false; cb(); };
+      if (typeof window.show_12468392 === "function") {
+        try { Promise.resolve(window.show_12468392()).then(done).catch(done); return; } catch {}
+      }
+      setTimeout(done, 650);
+    }
+
+    // --- STATE 2 ZONA INDEPENDEN ---
+    let curZone = "nyaman", nextId = 1, hammerMode = false;
+    const domMap = new Map();
+
+    function makeZoneState(name) {
+      return {
+        name, tiles: [], score: 0, best: Number(localStorage.getItem("bhey2048Best_" + name) || 0),
+        history: [], freeUndos: name === "nyaman" ? 1 : 0,
+        won: false, keep: false, over: false, overTitle: "", overDesc: "",
+        moves: 0, maxTile: 2, turnMax: 10, turnLeft: 10
+      };
+    }
+    const zones = { nyaman: makeZoneState("nyaman"), tragis: makeZoneState("tragis") };
+
+    function spawnFloat(text, targetEl, color = "#fbbf24") {
+      const r = (targetEl || boardEl).getBoundingClientRect();
+      const d = document.createElement("div"); d.className = "float-txt"; d.textContent = text; d.style.color = color;
+      d.style.left = `${r.left + r.width / 2}px`; d.style.top = `${r.top + r.height / 2}px`;
+      document.body.appendChild(d); setTimeout(() => d.remove(), 920);
+    }
+    function shakeBoard() { boardEl.classList.remove("shake"); void boardEl.offsetWidth; boardEl.classList.add("shake"); }
+
+    function cloneTiles(arr) { return arr.map((t) => ({ ...t, isNew: false, isMerged: false })); }
+    function getEmpty(z) {
+      const occ = new Set(z.tiles.map((t) => `${t.r},${t.c}`)); const e = [];
+      for (let r = 0; r < SIZE; r++) for (let c = 0; c < SIZE; c++) if (!occ.has(`${r},${c}`)) e.push({ r, c });
+      return e;
+    }
+
+    function spawnTile(z, forceStone = false) {
+      const empty = getEmpty(z); if (!empty.length) return null;
+      const spot = empty[Math.floor(Math.random() * empty.length)];
+      if (forceStone) {
+        const st = { id: nextId++, val: -1, r: spot.r, c: spot.c, stone: 4, ice: 0, bomb: 0, isNew: true, isMerged: false };
+        z.tiles.push(st); return st;
+      }
+      const val = Math.random() < 0.88 ? 2 : 4;
+      const isBomb = curZone === "tragis" && z.maxTile >= 32 && Math.random() < 0.16;
+      const t = { id: nextId++, val, r: spot.r, c: spot.c, stone: 0, ice: 0, bomb: isBomb ? 6 : 0, isNew: true, isMerged: false };
+      z.tiles.push(t); return t;
+    }
+
+    function tileXY(r, c) {
+      const rect = tileLayer.getBoundingClientRect(), gap = 9;
+      const w = (rect.width - gap * 3) / 4, h = (rect.height - gap * 3) / 4;
+      return { x: c * (w + gap), y: r * (h + gap) };
+    }
+
+    function renderTiles(mergedOut = [], forceResetDom = false) {
+      const z = zones[curZone];
+      if (forceResetDom) { tileLayer.innerHTML = ""; domMap.clear(); }
+
+      // Animasi ubin yang melebur meluncur lalu hilang
+      mergedOut.forEach((m) => {
+        const el = domMap.get(m.id);
+        if (el) {
+          domMap.delete(m.id);
+          const { x, y } = tileXY(m.r, m.c);
+          el.style.zIndex = "1";
+          el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+          setTimeout(() => el.remove(), 120);
+        }
+      });
+
+      const activeIds = new Set(z.tiles.map((t) => t.id));
+      for (const [id, el] of domMap.entries()) {
+        if (!activeIds.has(id)) { el.remove(); domMap.delete(id); }
+      }
+
+      for (const t of z.tiles) {
+        let el = domMap.get(t.id), inner;
+        const { x, y } = tileXY(t.r, t.c);
+        if (!el) {
+          el = document.createElement("div"); el.className = "tile";
+          inner = document.createElement("div"); el.appendChild(inner);
+          el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+          tileLayer.appendChild(el); domMap.set(t.id, el);
+        } else {
+          inner = el.firstChild;
+          el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        }
+
+        el.style.zIndex = t.isMerged ? "3" : "2";
+        const clsVal = t.val === -1 ? "stone" : (t.val <= 2048 ? `v-${t.val}` : "v-high");
+        inner.className = `tile-inner ${clsVal}${t.ice > 0 ? " ice" : ""}${t.bomb > 0 ? " bomb" : ""}${t.isNew ? " pop" : ""}${t.isMerged ? " merge" : ""}`;
+        inner.textContent = t.val === -1 ? "🪨" : t.val;
+
+        if (t.bomb > 0) inner.insertAdjacentHTML("beforeend", `<span class="tile-badge">💣${t.bomb}</span>`);
+        else if (t.ice > 0) inner.insertAdjacentHTML("beforeend", `<span class="tile-badge">❄️${t.ice}</span>`);
+        else if (t.stone > 0) inner.insertAdjacentHTML("beforeend", `<span class="tile-badge">${t.stone}</span>`);
+
+        t.isNew = false; t.isMerged = false;
+      }
+    }
+    window.addEventListener("resize", () => renderTiles([], false));
+
+    function syncHUD() {
+      const z = zones[curZone];
+      document.body.classList.toggle("tragis", curZone === "tragis");
+      document.getElementById("tab-nyaman").classList.toggle("active", curZone === "nyaman");
+      document.getElementById("tab-tragis").classList.toggle("active", curZone === "tragis");
+      document.getElementById("title-main").textContent = curZone === "tragis" ? "2048 TRAGIS 💀" : "2048 NYAMAN";
+      document.getElementById("sub-main").textContent = curZone === "tragis" ? "Timer ngebut, Bom & Si Usil mengintai!" : "Santai tanpa timer • Meluncur halus";
+      zoneTag.textContent = curZone === "tragis" ? "CHAOS MODE" : "CHILL";
+      tragisHud.classList.toggle("hidden", curZone !== "tragis");
+
+      scoreEl.textContent = z.score;
+      bestEl.textContent = z.best;
+      undoBtn.disabled = z.history.length === 0;
+      undoBtn.textContent = z.freeUndos > 0 ? `↩ Undo (${z.freeUndos})` : "↩ Undo (Iklan)";
+      hammerBtn.classList.toggle("armed", hammerMode);
+      hammerBtn.textContent = hammerMode ? "🎯 Tap 1 Ubin!" : "🔨 Palu (Iklan)";
+      boardEl.classList.toggle("hammer-mode", hammerMode);
+
+      if (z.over) {
+        overlayTitleEl.textContent = z.overTitle;
+        overlayDescEl.textContent = z.overDesc;
+        keepPlayingBtn.classList.toggle("hidden", !(z.won && !z.keep));
+        btnRescueAd.classList.toggle("hidden", z.won && !z.keep);
+        overlayEl.classList.remove("hidden");
+      } else {
+        overlayEl.classList.add("hidden");
+      }
+      renderTimerBar();
+    }
+
+    function switchZone(target) {
+      Audio2048.unlock(); hammerMode = false;
+      curZone = target;
+      if (zones[curZone].tiles.length === 0) startZone(curZone);
+      else { renderTiles([], true); syncHUD(); }
+    }
+
+    function startZone(name = curZone) {
+      const z = zones[name];
+      z.tiles = []; z.score = 0; z.history = []; z.freeUndos = name === "nyaman" ? 1 : 0;
+      z.won = false; z.keep = false; z.over = false; z.moves = 0; z.maxTile = 2;
+      z.turnMax = 10; z.turnLeft = 10; hammerMode = false;
+      spawnTile(z); spawnTile(z);
+      if (name === curZone) { renderTiles([], true); syncHUD(); statusMsg.textContent = name === "tragis" ? "💀 Awas timer, bom & Si Usil!" : "🌿 Mode santai. Gabung sampai 2048!"; }
+    }
+
+    function hasMovesLeft(z) {
+      const map = Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
+      z.tiles.forEach((t) => map[t.r][t.c] = t);
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          const t = map[r][c];
+          if (!t || t.val === -1 || t.ice > 0) continue;
+          const dirs = [[0,1],[0,-1],[1,0],[-1,0]];
+          for (const [dr, dc] of dirs) {
+            const nr = r + dr, nc = c + dc;
+            if (nr < 0 || nr >= SIZE || nc < 0 || nc >= SIZE) continue;
+            const nb = map[nr][nc];
+            if (!nb || (nb.val === t.val && nb.ice === 0)) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    // --- SI USIL (KHUSUS ZONA TRAGIS) ---
+    function runSiUsil(z) {
+      if (curZone !== "tragis" || z.moves < 4 || z.moves % 5 !== 0) return;
+      const targets = z.tiles.filter((t) => t.val >= 8 && t.ice === 0);
+      if (!targets.length) return;
+      const pick = targets[Math.floor(Math.random() * targets.length)];
+      const el = domMap.get(pick.id);
+
+      if (Math.random() < 0.55 && pick.val >= 16) {
+        pick.val = pick.val / 2;
+        Audio2048.usil(); shakeBoard();
+        spawnFloat(`😈 DISUNAT → ${pick.val}!`, el, "#fb7185");
+        statusMsg.textContent = `😈 Si Usil nyunat angka jadi ${pick.val}! Wkwk!`;
+      } else {
+        pick.ice = 3;
+        Audio2048.usil(); shakeBoard();
+        spawnFloat("❄️ BEKU 3x!", el, "#67e8f9");
+        statusMsg.textContent = "😈 Si Usil ngebekuin ubinmu 3 giliran!";
+      }
+    }
+
+    function move(dir) {
+      const z = zones[curZone];
+      if (z.over || adBusy || hammerMode) return;
+      Audio2048.unlock();
+
+      const snap = { tiles: cloneTiles(z.tiles), score: z.score, won: z.won, keep: z.keep };
+      const dr = dir === "up" ? -1 : dir === "down" ? 1 : 0;
+      const dc = dir === "left" ? -1 : dir === "right" ? 1 : 0;
+      const rIter = dir === "down" ? [3,2,1,0] : [0,1,2,3];
+      const cIter = dir === "right" ? [3,2,1,0] : [0,1,2,3];
+
+      const grid = Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
+      z.tiles.forEach((t) => grid[t.r][t.c] = t);
+
+      const mergedIds = new Set(), mergedOut = [];
+      let moved = false, gained = 0, maxMerged = 0, defused = 0;
+
+      for (const r of rIter) {
+        for (const c of cIter) {
+          const tile = grid[r][c];
+          if (!tile || tile.val === -1 || tile.ice > 0) continue;
+          let cr = r, cc = c;
+          while (true) {
+            const nr = cr + dr, nc = cc + dc;
+            if (nr < 0 || nr >= SIZE || nc < 0 || nc >= SIZE) break;
+            const occ = grid[nr][nc];
+            if (!occ) {
+              grid[cr][cc] = null; grid[nr][nc] = tile; cr = nr; cc = nc; moved = true;
+            } else if (occ.val === tile.val && occ.val > 0 && occ.ice === 0 && !mergedIds.has(occ.id)) {
+              grid[cr][cc] = null;
+              occ.val *= 2; occ.isMerged = true; mergedIds.add(occ.id);
+              if (occ.bomb > 0 || tile.bomb > 0) { occ.bomb = 0; defused++; }
+              gained += occ.val; maxMerged = Math.max(maxMerged, occ.val);
+              mergedOut.push({ id: tile.id, r: nr, c: nc });
+              z.tiles = z.tiles.filter((x) => x.id !== tile.id);
+              moved = true; break;
+            } else break;
+          }
+          tile.r = cr; tile.c = cc;
+        }
+      }
+      if (!moved) return;
+
+      z.history.push(snap); if (z.history.length > 15) z.history.shift();
+      z.moves++;
+      if (defused > 0) { gained += defused * 100; spawnFloat(`💣 JINAK +${defused * 100}!`, boardEl, "#4ade80"); }
+      z.score += gained;
+      if (z.score > z.best) { z.best = z.score; localStorage.setItem("bhey2048Best_" + curZone, String(z.best)); }
+
+      // Hitung mundur status es, batu & bom di Zona Tragis
+      let exploded = false;
+      for (let i = z.tiles.length - 1; i >= 0; i--) {
+        const t = z.tiles[i];
+        if (t.ice > 0) t.ice--;
+        if (t.stone > 0) { t.stone--; if (t.stone <= 0) z.tiles.splice(i, 1); }
+        if (t.bomb > 0) { t.bomb--; if (t.bomb <= 0) exploded = true; }
+      }
+
+      z.maxTile = Math.max(2, ...z.tiles.map((t) => t.val));
+      if (curZone === "tragis") {
+        z.turnMax = z.maxTile >= 512 ? 6 : z.maxTile >= 128 ? 7.5 : z.maxTile >= 32 ? 9 : 10;
+        z.turnLeft = z.turnMax;
+      }
+
+      spawnTile(z, false);
+      if (curZone === "tragis" && !exploded) runSiUsil(z);
+      renderTiles(mergedOut, false);
+
+      if (maxMerged > 0) Audio2048.merge(maxMerged); else Audio2048.slide();
+
+      if (exploded) {
+        z.over = true; z.overTitle = "💣 BOM MELEDAK!"; z.overDesc = `Skor akhir Zona Tragis: ${z.score}`;
+        Audio2048.over(); shakeBoard(); syncHUD(); return;
+      }
+      if (maxMerged >= 2048 && !z.won && !z.keep) {
+        z.won = true; z.over = true; z.overTitle = "2048 TERCAPAI! 🎉";
+        z.overDesc = `Mantap! Skor ${z.score} di Zona ${curZone.toUpperCase()}!`;
+        Audio2048.win(); syncHUD(); return;
+      }
+      if (!hasMovesLeft(z)) {
+        z.over = true; z.overTitle = "Papan Terkunci!"; z.overDesc = `Skor akhir kamu: ${z.score}`;
+        Audio2048.over();
+      }
+      syncHUD();
+    }
+
+    // --- UNDO, PALU & SELAMATKAN PAPAN ---
+    function applyUndo() {
+      const z = zones[curZone]; if (!z.history.length) return;
+      const p = z.history.pop();
+      z.tiles = p.tiles; z.score = p.score; z.won = p.won; z.keep = p.keep; z.over = false;
+      z.turnLeft = z.turnMax;
+      renderTiles([], true); syncHUD();
+    }
+    undoBtn.addEventListener("click", () => {
+      const z = zones[curZone]; if (!z.history.length) return;
+      Audio2048.unlock();
+      if (z.freeUndos > 0) { z.freeUndos--; applyUndo(); }
+      else runMonetagAd(() => applyUndo());
+    });
+
+    hammerBtn.addEventListener("click", () => {
+      const z = zones[curZone];
+      if (z.over || z.tiles.length <= 1) return;
+      if (hammerMode) { hammerMode = false; syncHUD(); return; }
+      runMonetagAd(() => { hammerMode = true; syncHUD(); statusMsg.textContent = "🔨 Tap 1 ubin/batu/bom untuk dihancurkan!"; });
+    });
+
+    btnRescueAd.addEventListener("click", () => {
+      runMonetagAd(() => {
+        const z = zones[curZone];
+        const sorted = [...z.tiles].sort((a, b) => a.val - b.val).slice(0, 4);
+        const delIds = new Set(sorted.map((t) => t.id));
+        z.tiles = z.tiles.filter((t) => !delIds.has(t.id));
+        z.tiles.forEach((t) => { if (t.bomb > 0) t.bomb = 5; t.ice = 0; });
+        z.over = false; z.turnLeft = z.turnMax;
+        Audio2048.hammer(); shakeBoard(); renderTiles([], false); syncHUD();
+        spawnFloat("💣 4 UBIN HANCUR!", boardEl, "#4ade80");
+      });
+    });
+
+    // --- TIMER ZONA TRAGIS ---
+    function renderTimerBar() {
+      if (curZone !== "tragis") return;
+      const z = zones.tragis, pct = Math.max(0, (z.turnLeft / z.turnMax) * 100);
+      tFill.style.width = pct + "%"; tFill.className = "t-fill" + (pct < 28 ? " crit" : "");
+      tLabel.textContent = `⏰ ${Math.ceil(z.turnLeft)}s`;
+    }
+    setInterval(() => {
+      if (curZone !== "tragis" || adBusy || document.hidden || hammerMode) return;
+      const z = zones.tragis; if (z.over) return;
+      z.turnLeft = Math.max(0, z.turnLeft - 0.1);
+      renderTimerBar();
+      if (z.turnLeft <= 0) {
+        z.turnLeft = z.turnMax;
+        const st = spawnTile(z, true);
+        Audio2048.usil(); shakeBoard(); renderTiles([], false);
+        if (st) spawnFloat("🪨 BATU TELAT!", domMap.get(st.id), "#f43f5e");
+        statusMsg.textContent = "⏰ Telat geser! Muncul 🪨 Batu penghalang!";
+        if (!hasMovesLeft(z)) { z.over = true; z.overTitle = "Papan Penuh!"; z.overDesc = `Skor akhir: ${z.score}`; Audio2048.over(); }
+        syncHUD();
+      }
+    }, 100);
+
+    // --- INPUT KEYBOARD, SWIPE & TAP PALU ---
+    window.addEventListener("keydown", (e) => {
+      const m = { ArrowUp:"up", w:"up", W:"up", ArrowDown:"down", s:"down", S:"down", ArrowLeft:"left", a:"left", A:"left", ArrowRight:"right", d:"right", D:"right" };
+      if (m[e.key]) { e.preventDefault(); move(m[e.key]); }
+    });
+    let sx = 0, sy = 0;
+    boardEl.addEventListener("pointerdown", (e) => { sx = e.clientX; sy = e.clientY; Audio2048.unlock(); });
+    boardEl.addEventListener("pointerup", (e) => {
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (hammerMode && Math.hypot(dx, dy) < 15) {
+        const rect = tileLayer.getBoundingClientRect();
+        const c = Math.floor(((e.clientX - rect.left) / rect.width) * SIZE);
+        const r = Math.floor(((e.clientY - rect.top) / rect.height) * SIZE);
+        const z = zones[curZone];
+        const hitIdx = z.tiles.findIndex((t) => t.r === r && t.c === c);
+        if (hitIdx >= 0 && z.tiles.length > 1) {
+          const hit = z.tiles[hitIdx];
+          spawnFloat("💥 HANCUR!", domMap.get(hit.id), "#fbbf24");
+          z.tiles.splice(hitIdx, 1); hammerMode = false;
+          Audio2048.hammer(); shakeBoard(); renderTiles([], false); syncHUD();
+          statusMsg.textContent = "🔨 Ubin berhasil dihancurkan!";
+        }
+        return;
+      }
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+      move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"));
+    });
+
+    document.getElementById("new-game-btn").addEventListener("click", () => { Audio2048.unlock(); startZone(curZone); });
+    document.getElementById("overlay-restart-btn").addEventListener("click", () => { Audio2048.unlock(); startZone(curZone); });
+    keepPlayingBtn.addEventListener("click", () => { const z = zones[curZone]; z.keep = true; z.over = false; syncHUD(); });
+
+    startZone("nyaman");
+  </script>
+</body>
+</html>
